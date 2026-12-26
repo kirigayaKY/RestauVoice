@@ -15,8 +15,16 @@ function createPrismaClient() {
   return new PrismaClient({ adapter });
 }
 
-export const prisma = globalForPrisma.restauVoicePrisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.restauVoicePrisma = prisma;
+function getPrismaClient() {
+  if (!globalForPrisma.restauVoicePrisma) {
+    globalForPrisma.restauVoicePrisma = createPrismaClient();
+  }
+  return globalForPrisma.restauVoicePrisma;
 }
+
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    const value = Reflect.get(getPrismaClient(), property);
+    return typeof value === "function" ? value.bind(getPrismaClient()) : value;
+  },
+});
