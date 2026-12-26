@@ -1,0 +1,279 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  RESTAURANT_OWNER
+  RESTAURANT_STAFF
+}
+
+enum OrderStatus {
+  NEW
+  ACCEPTED
+  IN_PREPARATION
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum ReservationStatus {
+  NEW
+  ACCEPTED
+  MODIFIED
+  CANCELLED
+}
+
+enum ReminderStatus {
+  SCHEDULED
+  CALLING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model Restaurant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  phone     String?
+  address   String?
+  timezone  String   @default("Africa/Abidjan")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users              User[]
+  customers          Customer[]
+  menus              Menu[]
+  orders             Order[]
+  reservations       Reservation[]
+  reminders          Reminder[]
+  callLogs           CallLog[]
+  telegramConnection TelegramConnection?
+  settings           RestaurantSettings?
+  notifications      Notification[]
+
+  @@index([active])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  restaurantId String?
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([role])
+}
+
+model Customer {
+  id           String   @id @default(cuid())
+  restaurantId String
+  name         String
+  phone        String
+  optOutCalls  Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orders       Order[]
+  reservations Reservation[]
+  callLogs     CallLog[]
+
+  @@unique([restaurantId, phone])
+  @@index([restaurantId])
+}
+
+model Menu {
+  id           String   @id @default(cuid())
+  restaurantId String
+  name         String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  items      MenuItem[]
+
+  @@index([restaurantId])
+}
+
+model MenuItem {
+  id          String   @id @default(cuid())
+  menuId      String
+  name        String
+  category    String?
+  description String?
+  price       Int
+  available   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  menu       Menu        @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([menuId])
+  @@index([available])
+}
+
+model Order {
+  id                    String      @id @default(cuid())
+  restaurantId          String
+  customerId            String
+  status                OrderStatus @default(NEW)
+  recoveryMode          String
+  deliveryAddress       String?
+  requestedFor          DateTime?
+  estimatedDeliveryAt   DateTime?
+  nextReminderAt        DateTime?
+  notes                 String?
+  estimatedAmount       Int?
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items      OrderItem[]
+  reminders  Reminder[]
+
+  @@index([restaurantId, status])
+  @@index([customerId])
+  @@index([nextReminderAt])
+}
+
+model OrderItem {
+  id         String @id @default(cuid())
+  orderId    String
+  menuItemId String
+  quantity   Int
+  unitPrice  Int
+  options    String?
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+}
+
+model Reservation {
+  id           String            @id @default(cuid())
+  restaurantId String
+  customerId   String
+  partySize    Int
+  reservedAt   DateTime
+  preferences  String?
+  status       ReservationStatus @default(NEW)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([restaurantId, reservedAt])
+  @@index([customerId])
+}
+
+model Reminder {
+  id           String         @id @default(cuid())
+  restaurantId String
+  orderId      String
+  scheduledAt  DateTime
+  status       ReminderStatus @default(SCHEDULED)
+  attempts     Int            @default(0)
+  lastAttemptAt DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, scheduledAt])
+  @@index([restaurantId, status, scheduledAt])
+}
+
+model CallLog {
+  id           String   @id @default(cuid())
+  restaurantId String
+  customerId   String?
+  direction    String
+  fromNumber   String?
+  toNumber     String?
+  providerCallId String?
+  status       String
+  durationSeconds Int   @default(0)
+  estimatedCost   Int?
+  startedAt    DateTime @default(now())
+  endedAt      DateTime?
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customer   Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, startedAt])
+  @@index([providerCallId])
+}
+
+model TelegramConnection {
+  id           String   @id @default(cuid())
+  restaurantId String   @unique
+  botToken     String
+  chatId       String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model RestaurantSettings {
+  id                       String   @id @default(cuid())
+  restaurantId             String   @unique
+  assistantName            String   @default("Assistant RestauVoice")
+  voice                    String   @default("alloy")
+  currency                 String   @default("XOF")
+  openingHours             Json?
+  reminderLeadMinutes      Int      @default(60)
+  reminderAllowedStartHour Int      @default(8)
+  reminderAllowedEndHour   Int      @default(20)
+  reminderMaxAttempts      Int      @default(2)
+  incomingCallsEnabled     Boolean  @default(true)
+  outgoingCallsEnabled     Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id           String   @id @default(cuid())
+  restaurantId String
+  channel      String
+  eventType    String
+  payload      Json
+  delivered    Boolean  @default(false)
+  error        String?
+  createdAt    DateTime @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, createdAt])
+  @@index([delivered])
+}
